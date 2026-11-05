@@ -6,6 +6,7 @@ import {
   query,
   queryOne,
   type Exam,
+  type Programme,
   type Submission,
   type User,
 } from "@/lib/db";
@@ -47,6 +48,7 @@ import {
 import { McqUploadPanel } from "./McqUploadPanel";
 import { CanvasBuildPanel } from "./CanvasBuildPanel";
 import { DeleteExamForm } from "./DeleteExamForm";
+import { ExamDetailsForm } from "./ExamDetailsForm";
 import { formatDateOnly, formatDateTime } from "@/lib/datetime";
 
 export const dynamic = "force-dynamic";
@@ -121,11 +123,17 @@ export default async function AdminExamPage({
     [examId],
   );
   const programme = exam.programme_id
-    ? ((await queryOne<import("@/lib/db").Programme>(
+    ? ((await queryOne<Programme>(
         "SELECT * FROM programmes WHERE id = $1",
         [exam.programme_id],
       )) ?? null)
     : null;
+  const allProgrammes =
+    exam.status === "setup"
+      ? await query<Programme>(
+          "SELECT * FROM programmes ORDER BY lower(name)",
+        )
+      : [];
   const primaryMarker = exam.primary_marker_id
     ? ((await queryOne<User>("SELECT * FROM users WHERE id = $1", [
         exam.primary_marker_id,
@@ -334,6 +342,46 @@ export default async function AdminExamPage({
           </a>
         </div>
       </div>
+
+      {exam.status === "setup" && (
+        <section className="rounded-lg border bg-white shadow-sm">
+          <details className="group">
+            <summary className="flex cursor-pointer items-center justify-between px-6 py-4 hover:bg-slate-50">
+              <div>
+                <h2 className="text-lg font-semibold">Edit exam details</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Change any of the exam&apos;s properties. Available only
+                  before first marking begins.
+                </p>
+              </div>
+              <span className="text-slate-400 group-open:hidden">▸</span>
+              <span className="hidden text-slate-400 group-open:inline">▾</span>
+            </summary>
+            <div className="border-t p-6">
+              <ExamDetailsForm
+                examId={exam.id}
+                initial={{
+                  name: exam.name,
+                  code: exam.code,
+                  module_name: exam.module_name,
+                  academic_year: exam.academic_year,
+                  programme_id: exam.programme_id,
+                  sampling_mode: exam.sampling_mode,
+                  is_resit: exam.is_resit,
+                  mcq_enabled: exam.mcq_enabled,
+                  mcq_weighting: exam.mcq_weighting,
+                }}
+                programmes={allProgrammes.map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  programme_id: p.programme_id,
+                  level: p.level,
+                }))}
+              />
+            </div>
+          </details>
+        </section>
+      )}
 
       {showFirstMarkingReviewBackfill && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 shadow-sm">

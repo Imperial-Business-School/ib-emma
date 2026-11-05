@@ -1110,3 +1110,104 @@ export async function sendFirstMarkingReviewEmailAction(examId: number) {
   await notifyAdminsOfFirstMarkingReview(examId);
   revalidatePath(`/admin/exams/${examId}`);
 }
+
+// Update the non-marker, non-deadline properties of an exam. Gated on
+// setup status: once the admin has clicked Start first marking, the
+// exam's identity and sampling behaviour are locked in. Editable at
+// any status via other actions: marker reassignment, deadlines, exam
+// date, MCQ weighting -- these have their own dedicated flows.
+export async function updateExamDetailsAction(
+  examId: number,
+  formData: FormData,
+) {
+  await requireAdmin();
+  const exam = await queryOne<Exam>(
+    "SELECT status FROM exams WHERE id = $1",
+    [examId],
+  );
+  if (!exam) throw new Error("Exam not found");
+  if (exam.status !== "setup") {
+    throw new Error(
+      "Exam details can only be edited before marking starts.",
+    );
+  }
+
+  const name = String(formData.get("name") ?? "").trim();
+  const code = String(formData.get("code") ?? "").trim();
+  const moduleName = String(formData.get("module_name") ?? "").trim();
+  const academicYearRaw =
+    String(formData.get("academic_year") ?? "").trim() || null;
+  const academicYear =
+    academicYearRaw && /^\d{2}\/\d{2}$/.test(academicYearRaw)
+      ? academicYearRaw
+      : null;
+  const samplingMode = parseSamplingMode(formData.get("sampling_mode"));
+  const programmeIdRaw = String(formData.get("programme_id") ?? "").trim();
+  const programmeId = programmeIdRaw ? Number(programmeIdRaw) : null;
+  const mcqEnabled = formData.get("mcq_enabled") === "on";
+  const isResit = formData.get("is_resit") === "on";
+  const mcqWeightingRaw = String(formData.get("mcq_weighting") ?? "").trim();
+
+  if (!name) throw new Error("Exam name is required");
+  if (!moduleName) throw new Error("Module name is required");
+  if (!code) throw new Error("Module code is required");
+  if (!programmeIdRaw || !Number.isFinite(programmeId)) {
+    throw new Error("Programme is required");
+  }
+  if (!academicYear) {
+    throw new Error("Academic year is required (format YY/YY, e.g. 26/27)");
+  }
+
+  let mcqWeighting: number | null = null;
+  if (mcqEnabled) {
+    if (!/^\d+(\.\d{1,2})?$/.test(mcqWeightingRaw)) {
+      throw new Error(
+        "MCQ weighting must be a number 0-100 with up to 2 decimal places",
+      );
+    }
+    mcqWeighting = Number(mcqWeightingRaw);
+    if (mcqWeighting < 0 || mcqWeighting > 100) {
+      throw new Error("MCQ weighting must be between 0 and 100");
+    }
+  }
+
+  await query(
+    `UPDATE exams
+     SET name = $1,
+         code = $2,
+         module_name = $3,
+         academic_year = $4,
+         programme_id = $5,
+         sampling_mode = $6,
+         is_resit = $7,
+         mcq_enabled = $8,
+         mcq_weighting = $9
+     WHERE id = $10`,
+    [
+      name,
+      code,
+      moduleName,
+      academicYear,
+      programmeId,
+      samplingMode,
+      isResit,
+      mcqEnabled,
+      mcqWeighting,
+      examId,
+    ],
+  );
+  revalidatePath(`/admin/exams/${examId}`);
+}
+
+export async function updateExamDetailsActionState(
+  examId: number,
+  _prev: SaveState,
+  formData: FormData,
+): Promise<SaveState> {
+  try {
+    await updateExamDetailsAction(examId, formData);
+    return { ok: true, error: null };
+  } catch (e) {
+    return toErrorState(e);
+  }
+}
