@@ -89,16 +89,13 @@ export default async function MarkerByTokenPage({
       )
     : isSecondary
       ? await query<Submission>(
-          // In 'full' sampling mode, second marker sees every seat
-          // (including absent students, whose row is unmarkable). In
-          // 'standard' mode they only see the sample.
-          exam.sampling_mode === "full"
-            ? `SELECT * FROM submissions
-               WHERE exam_id = $1
-               ORDER BY ${SEAT_ORDER_ASC}`
-            : `SELECT * FROM submissions
-               WHERE exam_id = $1 AND in_sample = true
-               ORDER BY ${SEAT_ORDER_ASC}`,
+          // Second marker only ever grades the sample. For 'full' mode
+          // exams the sample is populated with every seat at primary
+          // completion, so this still shows them all unless the admin
+          // pared down the sample during 'first_marking_review'.
+          `SELECT * FROM submissions
+             WHERE exam_id = $1 AND in_sample = true
+             ORDER BY ${SEAT_ORDER_ASC}`,
           [examId],
         )
       : await query<Submission>(
